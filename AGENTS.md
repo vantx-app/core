@@ -17,21 +17,29 @@
 - **Vetting & Scoring (v1):** Manual ops approval of Panama compliance documents (Cédula, license class, *Récord Policivo*, ATTT record, RUV/*Revisado*, insurance) with expiration alerts — **do not use AWS Textract**. Use an explainable v1 reputation score (execution reliability + Teltonika harsh driving/idling/unplug events) — **do not run Valhalla**.
 - **Phase 2 Scope (Do Not Prematurely Overbuild in v1):** WhatsApp load intake/dispatch, Uber-style automated cascading offer stack, native mobile app, and ML telemetry models. Design clean seams for them, but build v1 as a responsive web app first.
 
-## 2. Telemetry & Live Data Preservation Rules
+## 2. Telemetry, Data Preservation & Field Commissioning Rules
 
-- **Live Field Devices:** Active Teltonika units in sedans and a **John Deere 310J** are transmitting real-world data. **Never discard or break capture of raw telemetry data** — historical and ongoing raw packets must be preserved for future ML/analytics training.
-- **Raw-First Ingestion Invariant:** The TCP ingestor (`apps/telemetry-ingestor`) must stay thin and deterministic:
-  1. Enforce packet framing, max-size bounds, CRC16 validation, and IMEI allowlist.
-  2. Persist immutable raw telemetry records (GPS + complete raw IO JSONB) and enqueue an async job.
-  3. Send the Teltonika ACK immediately — **never run trip detection, scoring, or external API calls synchronously before ACK**.
-- **Out-of-Order Tolerance:** Account for Panama rural/Interamericana cellular dead zones where Teltonika flushes buffered historical packets out of order.
+- **Live Field Devices:** 11 registered Teltonika units (sedans + **Come Coco** John Deere 310J `865124070921210`) plus future box trucks stream to **`ingestor.vantx.app:9000`** (IPv4 `A` record only — **never** add an `AAAA` record for Teltonika TCP). **Never discard or break capture of raw telemetry data.**
+- **Raw-First Ingestion & Zero-Packet-Loss Invariants (`apps/telemetry-ingestor`):**
+  1. Enforce bounded TCP framing (`MAX_PACKET_BYTES=65536`), zero preamble, digits-only IMEI handshake (10–20 digits; Luhn is **warn-only**, never reject real devices on Luhn), and CRC-16/IBM validation (`VALIDATION_MODE=warn|enforce`).
+  2. Persist **100% pure raw Teltonika AVL records** (GPS + complete lossless `io_data` JSONB) into `raw_telemetry_records` using collision-proof deduplication `PK (imei, recorded_at, record_hash)` (`skipDuplicates: true`). Never mix non-raw legacy formats into `raw_telemetry_records` (pre-raw v1 data is isolated in `legacy_v1_telemetry`).
+  3. Capture any CRC, record-count, codec, or parse anomaly raw hex bytes into `raw_packet_quarantine` (rate-limited) — never silently drop bytes.
+  4. Send the 4-byte Teltonika ACK immediately — **never run trip detection, road snapping, scoring, or external API calls synchronously before ACK**.
+  5. Guard `device_live_states` updates with `WHERE EXCLUDED.last_recorded_at >= device_live_states.last_recorded_at` so Panama rural/Interamericana delayed bursts never overwrite newer live GPS.
+- **Frictionless Field Commissioning:** Keep `IMEI_ALLOWLIST_MODE=auto_register` as default so field installs require zero manual IMEI pre-entry: defer `HardwareDevice` creation (`status = PENDING_REVIEW`) until the first valid Codec 8/8E packet arrives (auto-extracting VIN across IO `256`/`325`/`528`), and surface live readiness via `GET /commissioning/recent`.
+- **Query Performance Invariant:** Dashboards, maps, and brokerage APIs must read **plain typed SQL columns** (`device_live_states` and Milestone 2 derived tables) — **never scan `raw_telemetry_records.io_data` JSONB** for live UI queries.
+- **Preserved Panama Road Dataset:** Keep `map_links` (25,767 Panama road links, 3,476 manually verified speed limits) intact for future overspeed scoring without Valhalla/HERE.
+- **BullMQ v5 Gotcha:** Never include colons (`:`) in custom BullMQ `jobId` values (use underscores + epoch ms).
 
-## 3. Target Architecture & Migration Sequence
+## 3. Current Architecture, Budget & Deployment Discipline
 
-- **Repo Transition:** Archive legacy v1 on branch/tag `archive/v1-poc`. Only carry forward an audited, unit-tested `packages/telemetry-parser` (Teltonika Codec 8/8E).
-- **Target v2 Monorepo (TypeScript):**
-  - `apps/telemetry-ingestor` (thin Node raw TCP listener)
+- **Milestone 1 Status (Complete):**
+  - Legacy v1 POC is archived on git tag `archive/v1-poc` and retired v1 apps are removed from `main`.
+  - Audited `@vantx/telemetry-parser` (9 tests), TimescaleDB v2 `packages/database`, and rewritten `apps/telemetry-ingestor` (8 tests) are live on DigitalOcean with all **4.30M historical EC2 rows** migrated & compressed (~725 MB on disk).
+- **Next Target (Milestone 2 Monorepo Additions):**
   - `apps/api` (single NestJS modular monolith + BullMQ/Redis workers)
   - `apps/web` (single responsive Next.js web app: Ops Console, Shipper Portal/Tracking, Mobile-first Driver View)
-  - `packages/telemetry-parser` + `packages/database` (Prisma + PostgreSQL/TimescaleDB)
-- **Infrastructure & Cutover Order:** Move off AWS EC2 to predictable flat-rate **DigitalOcean** (+ DO Spaces for POD/docs). Execute **telemetry-first cutover**: archive EC2 `pg_dump` data → deploy clean raw ingestor + DB on DigitalOcean behind a DNS hostname (e.g., `telemetry.vantx.app:9000`) → repoint live devices → shut down EC2 → build v2 brokerage MVP on top.
+- **Solo-Founder Cost Discipline (Strict):**
+  - Production runs on a **$6/mo DigitalOcean Basic Droplet** (`134.122.15.102`, NYC3, 1 vCPU, 1 GB RAM + 2 GB swap, 25 GB SSD) with `vantx_db` (TimescaleDB 17, 448 MB cap, 7-day compression), `vantx_ingestor` (160 MB cap), Nginx + Let's Encrypt HTTPS, and 0-MB host `cron` backups (`/opt/vantx-core/infra/digitalocean/backup.sh`).
+  - Keep `vantx_redis` gated under Docker Compose profile `worker` until Milestone 2 workers exist; avoid paid managed add-ons until revenue justifies them (prefer 1-click resize to $12/mo 2 GB RAM for Milestone 2 and Cloudflare R2 free tier for POD/docs before paying for Spaces).
+- **CI-First Deployment Workflow:** Always commit & push to `main` so GitHub Actions (`.github/workflows/deploy-ingestor.yml`) runs build + tests and publishes `ghcr.io/vantx-app/*:latest` images, then pull on the Droplet (`docker compose pull && docker compose up -d --no-build`) — do **not** build production Docker images locally as the primary deploy path when GitHub Actions is configured.

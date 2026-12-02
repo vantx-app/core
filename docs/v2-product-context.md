@@ -100,17 +100,21 @@ Due to fuel prices and Panamanian market realities, VantX is pivoting to a **pro
   - `packages/database` — Clean Prisma + **PostgreSQL (+ TimescaleDB)** schema.
 - **Retired from v1:** `apps/marketplace`, `apps/marketplace-api`, `apps/landing` (consolidated), Valhalla OSM container, AWS Textract, Stripe SaaS subscription guards, and the 50 KB synchronous `processDataBatch.ts` fuel/snapping monolith.
 
-### 5.2 Existing Hardware & Raw Telemetry Preservation
-- **Live Field Devices:** Multiple **sedan cars** + a **John Deere 310J** backhoe loader are currently transmitting live Teltonika data to EC2.
-- **Data Policy:** Legacy CRM/app data does **not** need migration; **all historical and ongoing raw telemetry MUST be preserved** for future ML/analytics training.
-- **Ingestion Architecture (Raw-First + Immediate ACK):**
-  1. **Thin TCP Ingestor:** Validate packet framing + max-size bounds + CRC16 + IMEI allowlist → write **immutable raw telemetry** (GPS + full raw IO JSONB so sedan OBD-II and JD 310J signals are never lost) + enqueue job → **immediately ACK Teltonika**.
-  2. **Async Worker (BullMQ):** Processes raw events out-of-band (handles out-of-order delayed bursts, updates live state, detects geofence arrivals/departures, raises security alerts, computes trips & v1 driving score).
+### 5.2 Existing Hardware & Raw Telemetry Preservation (Completed in Milestone 1)
+- **Live Field Devices:** 11 registered Teltonika units (sedans + **Come Coco** John Deere 310J `865124070921210`) now stream directly to **`ingestor.vantx.app:9000`** (`134.122.15.102`, IPv4 `A` record only).
+- **Migrated Dataset (100% EC2 Parity, Compressed from 6.0 GB → ~725 MB):**
+  - `hardware_devices`: **11** (`ACTIVE`)
+  - `map_links`: **25,767** curated Panama road segments (**3,476 manually verified speed limits**)
+  - `raw_telemetry_records`: **991,383** pure Teltonika AVL JSONB rows (TimescaleDB hypertable, 7-day compression, collision-proof `PK (imei, recorded_at, record_hash)`)
+  - `legacy_v1_telemetry`: **3,309,404** pre-raw June–Oct 2026 rows (TimescaleDB hypertable, compressed)
+- **Ingestion Architecture (Raw-First + Immediate ACK + Safe Auto-Registration):**
+  1. **Thin TCP Ingestor (`apps/telemetry-ingestor`):** Bounded framing (`64 KB` max) + digits-only IMEI handshake (Luhn warn-only) + CRC-16/IBM (`VALIDATION_MODE=warn|enforce`) + `raw_packet_quarantine` raw hex capture + deferred `auto_register` (`PENDING_REVIEW` on first valid AVL packet) + `GET /commissioning/recent` readiness check → writes immutable raw telemetry + out-of-order-guarded `device_live_states` → **immediately ACKs Teltonika**.
+  2. **Async Worker (BullMQ — Milestone 2):** Consumes `telemetry-raw-ingested` jobs out-of-band (Redis enabled under Docker Compose `worker` profile when Milestone 2 launches; BullMQ custom `jobId` uses underscores + epoch ms, never colons).
 
-### 5.3 Execution Order — Telemetry-First DigitalOcean Cutover
-To stop unpredictable AWS EC2 billing immediately while guaranteeing zero telemetry data loss:
-1. **Archive v1** (`archive/v1-poc`) and back up/export the existing EC2 Postgres telemetry (`pg_dump` via `vantx_backup`).
-2. **Build & deploy the lean raw-first Telemetry Ingestor + Postgres/TimescaleDB** on a flat-rate **DigitalOcean** Droplet (+ DO Spaces for future POD/doc files).
-3. **Repoint live Teltonika devices** (sedans + John Deere 310J) to a stable DNS hostname (e.g., `telemetry.vantx.app:9000`) pointing at DigitalOcean so future server moves never require hardware reconfiguration.
-4. **Verify live ingestion + historical archive, then shut down EC2** to eliminate AWS billing creep.
-5. **Build VantX v2 Brokerage MVP** (`apps/api`, `apps/web`, `packages/database`) cleanly on top of the DigitalOcean foundation.
+### 5.3 Execution Status — Telemetry-First DigitalOcean Cutover
+- [x] **Archive v1:** Tagged `archive/v1-poc` (`a280f1c`) and cleaned retired v1 apps from `main`.
+- [x] **Deploy Lean $6/mo DigitalOcean Stack (`134.122.15.102`, NYC3, 1 vCPU / 1 GB RAM + 2 GB swap):** Running `vantx_db` (TimescaleDB 17, 448 MB cap), `vantx_ingestor` (160 MB cap), Nginx + auto-renewing Let's Encrypt HTTPS (`https://ingestor.vantx.app`), and 0-MB-idle nightly host cron `pg_dump`.
+- [x] **Migrate All Historical EC2 Data:** Streamed all 4.30M telemetry records + 11 devices + 25,767 Panama `map_links` with zero loss.
+- [x] **DNS Cutover & Live Verification:** Flipped `ingestor.vantx.app` → `134.122.15.102` and verified live Panama traffic (`CS75`) passing CRC-16/IBM with `crcWarnings: 0`.
+- [ ] **Post-Cutover Cleanup (24h window):** Flip `VALIDATION_MODE=enforce`, repoint/delete the 4 legacy web DNS records (`vantx.app`, `www`, `dashboard`, `fleet`), and terminate AWS EC2 (`18.211.98.188`).
+- [ ] **Milestone 2:** Build VantX v2 Freight Brokerage MVP (`apps/api`, `apps/web`, BullMQ workers) cleanly on top of this foundation (resize to $12/mo 2 GB RAM when launching web + API; use Cloudflare R2 free tier for POD/docs before paid storage).
