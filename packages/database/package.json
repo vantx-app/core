@@ -1,23 +1,24 @@
 {
   "name": "@vantx/database",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "prisma": {
-    "seed": "ts-node prisma/seed.ts"
-  },
   "scripts": {
-    "build": "tsc",
+    "build": "prisma generate --schema=prisma/schema && tsc",
+    "typecheck": "tsc --noEmit",
     "prisma:generate": "prisma generate --schema=prisma/schema",
-    "prisma:migrate:deploy": "prisma migrate deploy --schema=prisma/schema"
+    "prisma:migrate:deploy": "prisma migrate deploy --schema=prisma/schema",
+    "import:v1": "ts-node scripts/import-v1-telemetry.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3"
   },
   "devDependencies": {
     "@vantx/tsconfig": "*",
+    "@types/node": "^22.10.7",
     "prisma": "^6.19.3",
+    "ts-node": "^10.9.2",
     "typescript": "^5.7.3"
   }
 }

@@ -1,23 +1,27 @@
 {
   "name": "@vantx/telemetry-ingestor",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "scripts": {
-    "build": "tsc",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
     "dev": "ts-node src/tcp-server.ts",
     "start": "node dist/tcp-server.js",
+    "test": "vitest run",
     "simulator": "ts-node src/simulator.ts"
   },
   "dependencies": {
     "@vantx/database": "*",
     "@vantx/telemetry-parser": "*",
+    "bullmq": "^5.34.8",
     "dotenv": "^16.4.7",
-    "uuid": "^11.1.0"
+    "ioredis": "^5.4.2"
   },
   "devDependencies": {
     "@vantx/tsconfig": "*",
     "@types/node": "^22.10.7",
     "ts-node": "^10.9.2",
-    "typescript": "^5.7.3"
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.8"
   }
 }

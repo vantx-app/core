@@ -1,0 +1,120 @@
+# ==========================================
+# VANTX v2 — DigitalOcean Production Stack (Tuned for $6/mo 1 GB RAM Droplet)
+# Target Host: $6/mo DigitalOcean Basic Droplet (1 vCPU, 1 GB RAM, 25 GB SSD + 2 GB swap)
+# Milestone 1 Footprint: ~350 MB RAM (vantx_db + vantx_ingestor)
+# Milestone 2 Scale-Up: Enable Redis via `--profile worker` when BullMQ workers are added
+# ==========================================
+
+services:
+  vantx_db:
+    image: timescale/timescaledb:latest-pg17
+    container_name: vantx_db
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=128MB"
+      - "-c"
+      - "effective_cache_size=384MB"
+      - "-c"
+      - "maintenance_work_mem=32MB"
+      - "-c"
+      - "work_mem=4MB"
+      - "-c"
+      - "wal_buffers=4MB"
+      - "-c"
+      - "max_connections=30"
+    networks:
+      - vantx-network
+    deploy:
+      resources:
+        limits:
+          memory: 448M
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=${DB_USER:-postgres}
+      - POSTGRES_PASSWORD=${DB_PASSWORD:?DB_PASSWORD is required}
+      - POSTGRES_DB=${DB_NAME:-vantx}
+    volumes:
+      - vantx_v2_db_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-vantx}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Optional in Milestone 1 (0 MB RAM when unused). Enable in Milestone 2 with:
+  #   REDIS_URL=redis://vantx_redis:6379 docker compose --profile worker up -d
+  vantx_redis:
+    image: redis:7-alpine
+    container_name: vantx_redis
+    profiles: ["worker"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "96mb", "--maxmemory-policy", "noeviction"]
+    networks:
+      - vantx-network
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+    restart: unless-stopped
+    volumes:
+      - vantx_v2_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  vantx_ingestor:
+    image: ${INGESTOR_IMAGE:-ghcr.io/vantx-app/telemetry-ingestor:latest}
+    build:
+      context: ../..
+      dockerfile: apps/telemetry-ingestor/Dockerfile.prod
+    container_name: vantx_ingestor
+    networks:
+      - vantx-network
+    deploy:
+      resources:
+        limits:
+          memory: 160M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - NODE_OPTIONS=--max-old-space-size=128
+      - DATABASE_URL=postgresql://${DB_USER:-postgres}:${DB_PASSWORD}@vantx_db:5432/${DB_NAME:-vantx}?schema=public
+      - REDIS_URL=${REDIS_URL:-}
+      - INGESTOR_HOST=0.0.0.0
+      - INGESTOR_PORT=9000
+      - HEALTH_HOST=0.0.0.0
+      - HEALTH_PORT=9001
+      - IMEI_ALLOWLIST_MODE=${IMEI_ALLOWLIST_MODE:-auto_register}
+      - VALIDATION_MODE=${VALIDATION_MODE:-warn}
+      - MAX_PACKET_BYTES=${MAX_PACKET_BYTES:-65536}
+      - SOCKET_TIMEOUT_MS=${SOCKET_TIMEOUT_MS:-180000}
+      - IMEI_CACHE_TTL_MS=${IMEI_CACHE_TTL_MS:-30000}
+      - QUARANTINE_MAX_PER_MIN=${QUARANTINE_MAX_PER_MIN:-60}
+    ports:
+      - "0.0.0.0:9000:9000"
+      - "127.0.0.1:9001:9001"
+    depends_on:
+      vantx_db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9001/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  vantx_v2_db_data:
+  vantx_v2_redis_data:
+
+networks:
+  vantx-network:
+    driver: bridge

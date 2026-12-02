@@ -1,6 +1,6 @@
 # === STAGE 1: Prune ===
 FROM node:22-alpine AS pruner
-RUN npm install -g turbo
+RUN npm install -g turbo@2.0.4
 WORKDIR /app
 COPY . .
 RUN turbo prune --scope=@vantx/telemetry-ingestor --docker
@@ -10,7 +10,7 @@ FROM node:22-alpine AS builder
 WORKDIR /app
 COPY --from=pruner /app/out/json/ .
 COPY --from=pruner /app/out/package-lock.json ./package-lock.json
-RUN npm install
+RUN npm ci
 COPY --from=pruner /app/out/full/ .
 COPY --from=pruner /app/out/package-lock.json ./package-lock.json
 RUN npx prisma generate --schema=./packages/database/prisma/schema
@@ -23,20 +23,23 @@ ENV NODE_ENV=production
 
 COPY --from=pruner /app/out/json/ .
 COPY --from=pruner /app/out/package-lock.json ./package-lock.json
-RUN npm install --omit=dev
+RUN npm ci --omit=dev && npm cache clean --force
 
-# Copy generated Prisma client
+# Copy generated Prisma client & compiled artifacts
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder /app/node_modules/@prisma/client ./node_modules/@prisma/client
-
-# Copy built files
 COPY --from=builder /app/packages/database/dist ./packages/database/dist
+COPY --from=builder /app/packages/database/package.json ./packages/database/package.json
 COPY --from=builder /app/packages/telemetry-parser/dist ./packages/telemetry-parser/dist
+COPY --from=builder /app/packages/telemetry-parser/package.json ./packages/telemetry-parser/package.json
 COPY --from=builder /app/apps/telemetry-ingestor/dist ./apps/telemetry-ingestor/dist
 COPY --from=builder /app/apps/telemetry-ingestor/package.json ./apps/telemetry-ingestor/package.json
-COPY --from=builder /app/packages/database/package.json ./packages/database/package.json
-COPY --from=builder /app/packages/telemetry-parser/package.json ./packages/telemetry-parser/package.json
 
-EXPOSE 9000
+USER node
+
+EXPOSE 9000 9001
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:9001/health || exit 1
 
 CMD ["node", "apps/telemetry-ingestor/dist/tcp-server.js"]

@@ -1,4 +1,4 @@
-name: Build and Push Ingestor Docker Image
+name: Test, Build and Push Telemetry Ingestor
 
 on:
   push:
@@ -12,13 +12,46 @@ on:
       - "package-lock.json"
       - "turbo.json"
       - ".github/workflows/deploy-ingestor.yml"
+  pull_request:
+    paths:
+      - "apps/telemetry-ingestor/**"
+      - "packages/database/**"
+      - "packages/telemetry-parser/**"
+      - "packages/tsconfig/**"
+      - "package.json"
+      - "package-lock.json"
 
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository_owner }}/telemetry-ingestor
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npm run db:generate
+
+      - name: Build & run unit tests
+        run: |
+          npm run build
+          npm test
+
   build-and-push:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -40,4 +73,6 @@ jobs:
           context: .
           file: ./apps/telemetry-ingestor/Dockerfile.prod
           push: true
-          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}

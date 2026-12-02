@@ -1,62 +1,3 @@
-enum DriverStatus {
-  ACTIVE
-  INACTIVE
-}
-
-enum VehicleStatus {
-  ACTIVE
-  IN_MAINTENANCE
-  DECOMMISSIONED
-}
-
-enum VehicleMovementStatus {
-  STOPPED
-  MOVING
-  IDLING
-  EXCESSIVE_IDLING
-  UNPLUGGED
-}
-
-enum Role {
-  SUPER_ADMIN
-  OWNER
-  DRIVER
-  ADMIN
-}
-
-enum DriverDocumentType {
-  NATIONAL_ID
-  DRIVERS_LICENSE
-  POLICE_RECORD
-}
-
-enum DriverDocumentStatus {
-  PENDING_UPLOAD
-  PENDING_VALIDATION
-  APPROVED
-  PENDING_MANUAL_REVIEW
-  REJECTED
-}
-
-enum SubscriptionTier {
-  NONE
-  ACTIVE
-}
-
-enum VehicleCategory {
-  HEAVY_DUTY
-  LIGHT_COMMERCIAL
-  PASSENGER
-  MACHINERY
-}
-
-enum FuelType {
-  GASOLINE
-  DIESEL
-  ELECTRIC
-  HYBRID
-}
-
 enum DeviceModel {
   FMC003
   FMC150
@@ -64,23 +5,23 @@ enum DeviceModel {
   FMC650_FMS
 }
 
-enum DeviceStatus {
-  UNASSIGNED
+enum DeviceAssetCategory {
+  BOX_TRUCK
+  SEDAN
+  HEAVY_EQUIPMENT
+  OTHER
+}
+
+enum HardwareOwnershipStatus {
+  VANTX_OWNED
+  PAYING_OFF
+  CARRIER_OWNED_LOCKED
+  RETURNED
+}
+
+enum HardwareDeviceStatus {
   ACTIVE
-}
-
-enum DeviceSource {
-  FOTA
-  MANUAL
-}
-
-enum OdometerSource {
-  AUTO
-  ABSOLUTE
-  RELATIVE
-}
-
-enum FuelEventType {
-  REFUEL
-  DRAIN
+  PENDING_REVIEW
+  SUSPENDED
+  DECOMMISSIONED
 }

@@ -1,0 +1,70 @@
+model RawTelemetryRecord {
+  imei       String   @db.VarChar(20)
+  recordedAt DateTime @map("recorded_at") @db.Timestamptz
+  recordHash String   @map("record_hash") @db.VarChar(16)
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz
+  codecId    Int      @map("codec_id") @db.SmallInt
+  priority   Int      @db.SmallInt
+  latitude   Float
+  longitude  Float
+  altitude   Int      @db.SmallInt
+  angle      Int      @db.SmallInt
+  satellites Int      @db.SmallInt
+  gpsSpeed   Int      @map("gps_speed") @db.SmallInt
+  eventId    Int      @default(0) @map("event_id")
+  ioData     Json     @map("io_data") @db.JsonB
+  source     String   @default("TCP_LIVE") @db.VarChar(24)
+
+  @@id([imei, recordedAt, recordHash])
+  @@index([recordedAt(sort: Desc)])
+  @@map("raw_telemetry_records")
+}
+
+model RawPacketQuarantine {
+  id         String   @id @default(uuid()) @db.Uuid
+  imei       String?  @db.VarChar(32)
+  remoteIp   String?  @map("remote_ip") @db.VarChar(64)
+  reason     String   @db.VarChar(64)
+  detail     String?
+  payloadHex String   @map("payload_hex") @db.Text
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz
+
+  @@index([receivedAt(sort: Desc)])
+  @@index([imei])
+  @@map("raw_packet_quarantine")
+}
+
+// Separate archive table for older EC2 v1 TelemetryLog rows recorded before rawIoData existed,
+// keeping raw_telemetry_records 100% pure raw Teltonika AVL IO format for ML & workers.
+model LegacyV1Telemetry {
+  id           String   @db.Uuid
+  imei         String   @db.VarChar(20)
+  recordedAt   DateTime @map("recorded_at") @db.Timestamptz
+  latitude     Float
+  longitude    Float
+  altitude     Int?     @db.SmallInt
+  angle        Int      @default(0) @db.SmallInt
+  satellites   Int?     @db.SmallInt
+  speed        Int      @default(0) @db.SmallInt
+  gpsSpeed     Int      @default(0) @map("gps_speed") @db.SmallInt
+  rpm          Int?     @db.SmallInt
+  engineLoad   Int?     @map("engine_load") @db.SmallInt
+  coolantTemp  Int?     @map("coolant_temp") @db.SmallInt
+  powerSupply  Float?   @map("power_supply")
+  ignition     Boolean  @default(false)
+  movement     Boolean  @default(false)
+  unplugged    Boolean  @default(false)
+  odometer     Float?
+  engineHours  Float?   @map("engine_hours")
+  fuelLevel    Float?   @map("fuel_level")
+  fuelRate     Float?   @map("fuel_rate")
+  accelX       Float?   @map("accel_x")
+  accelY       Float?   @map("accel_y")
+  accelZ       Float?   @map("accel_z")
+  eventId      Int?     @map("event_id")
+  extraMetrics Json?    @map("extra_metrics") @db.JsonB
+
+  @@id([id, recordedAt])
+  @@index([imei, recordedAt(sort: Desc)])
+  @@map("legacy_v1_telemetry")
+}

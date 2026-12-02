@@ -1,9 +1,9 @@
 {
   "name": "vantx-core",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "packageManager": "npm@11.11.0",
-  "description": "VantX Fleet Management & Marketplace",
+  "description": "VantX v2 — Telematics-Powered Freight Brokerage (Panama)",
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -13,19 +13,14 @@
     "dev": "turbo run dev",
     "start": "turbo run start",
     "test": "turbo run test",
-    "test:speed-limit": "npm --workspace=@vantx/crm-api run test:speed-limit",
-    "backfill:maplinks": "npm --workspace=@vantx/crm-api run backfill:maplinks",
-    "backfill:fuel": "npm --workspace=@vantx/crm-api run backfill:fuel",
-    "lint": "turbo run lint"
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "db:generate": "npm --workspace=@vantx/database run prisma:generate",
+    "db:migrate:deploy": "npm --workspace=@vantx/database run prisma:migrate:deploy"
   },
   "devDependencies": {
-    "fast-check": "^4.8.0",
-    "rxjs": "^7.8.2",
     "turbo": "^2.0.4",
-    "typescript": "^5.7.3"
-  },
-  "dependencies": {
-    "@prisma/client": "^6.19.3",
-    "lucide-react": "^1.17.0"
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.8"
   }
 }

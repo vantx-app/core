@@ -1,5 +1,8 @@
 # VantX Project Documentation Index
 
+> **⚠️ Active Pivot Notice (v2):** The documentation listed below describes the **legacy v1 POC** (Telematics SaaS + Vehicle Rental Marketplace). For the current production direction — **VantX v2 (Panama Telematics-Powered Freight Brokerage)**, roadmap, hardware/data preservation strategy, and DigitalOcean migration context — start here:
+> - **[VantX v2 Product Vision, Context & Redesign Blueprint](./v2-product-context.md)**
+
 This directory serves as the primary entry point for AI-assisted development and engineering onboarding.
 
 ---

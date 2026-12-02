@@ -1,14 +1,17 @@
+// Preserved curated Panama road segments & manually verified speed limits (zero runtime cost in v1)
 model MapLink {
-  linkId          String   @id
-  functionalClass Int
-  speedLimit      Int
+  linkId          String   @id @map("link_id")
+  functionalClass Int      @map("functional_class")
+  speedLimit      Int      @map("speed_limit")
   geometry        String
-  minLat          Float
-  maxLat          Float
-  minLng          Float
-  maxLng          Float
-  isBidirectional Boolean  @default(true)
-  isVerified      Boolean  @default(false)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  minLat          Float    @map("min_lat")
+  maxLat          Float    @map("max_lat")
+  minLng          Float    @map("min_lng")
+  maxLng          Float    @map("max_lng")
+  isBidirectional Boolean  @default(true) @map("is_bidirectional")
+  isVerified      Boolean  @default(false) @map("is_verified")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("map_links")
 }

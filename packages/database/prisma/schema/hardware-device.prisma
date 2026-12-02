@@ -1,0 +1,45 @@
+model HardwareDevice {
+  id              String                  @id @default(uuid()) @db.Uuid
+  imei            String                  @unique @db.VarChar(20)
+  model           DeviceModel             @default(FMC003)
+  label           String?                 @db.VarChar(120)
+  category        DeviceAssetCategory     @default(OTHER)
+  status          HardwareDeviceStatus    @default(ACTIVE)
+  ownershipStatus HardwareOwnershipStatus @default(VANTX_OWNED) @map("ownership_status")
+  detectedVin     String?                 @map("detected_vin") @db.VarChar(64)
+  simIccid        String?                 @map("sim_iccid") @db.VarChar(32)
+  simPhone        String?                 @map("sim_phone") @db.VarChar(32)
+  firmware        String?                 @db.VarChar(64)
+  lastSeenAt      DateTime?               @map("last_seen_at") @db.Timestamptz
+  lastRemoteIp    String?                 @map("last_remote_ip") @db.VarChar(64)
+  notes           String?
+  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime                @updatedAt @map("updated_at") @db.Timestamptz
+
+  liveState DeviceLiveState?
+
+  @@index([status])
+  @@map("hardware_devices")
+}
+
+model DeviceLiveState {
+  imei              String         @id @db.VarChar(20)
+  lastRecordedAt    DateTime       @map("last_recorded_at") @db.Timestamptz
+  lastReceivedAt    DateTime       @map("last_received_at") @db.Timestamptz
+  latitude          Float
+  longitude         Float
+  altitude          Int            @db.SmallInt
+  angle             Int            @db.SmallInt
+  gpsSpeed          Int            @map("gps_speed") @db.SmallInt
+  satellites        Int            @default(0) @db.SmallInt
+  ignition          Boolean?
+  movement          Boolean?
+  unplugged         Boolean?
+  externalVoltageMv Int?           @map("external_voltage_mv")
+  hasObdOrCanIo     Boolean        @default(false) @map("has_obd_or_can_io")
+  updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+
+  device HardwareDevice @relation(fields: [imei], references: [imei], onDelete: Cascade)
+
+  @@map("device_live_states")
+}

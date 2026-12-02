@@ -1,5 +1,5 @@
 {
-  "extends": "@vantx/tsconfig/nestjs.json",
+  "extends": "@vantx/tsconfig/base.json",
   "compilerOptions": {
     "outDir": "./dist",
     "rootDir": "./src"
