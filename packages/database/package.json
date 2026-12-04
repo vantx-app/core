@@ -9,7 +9,9 @@
     "typecheck": "tsc --noEmit",
     "prisma:generate": "prisma generate --schema=prisma/schema",
     "prisma:migrate:deploy": "prisma migrate deploy --schema=prisma/schema",
-    "import:v1": "ts-node scripts/import-v1-telemetry.ts"
+    "import:v1": "ts-node scripts/import-v1-telemetry.ts",
+    "seed:fleet": "ts-node scripts/seed-fleet-orgs.ts",
+    "backfill:trips": "ts-node scripts/backfill-trips.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3"

@@ -1,0 +1,137 @@
+@import "tailwindcss";
+
+@plugin "daisyui" {
+  themes: light;
+}
+
+@theme {
+  --color-primary: #1d4ed8;
+  --color-ink: #0f172a;
+  --color-muted: #64748b;
+  --color-hairline: #e2e8f0;
+  --color-surface: #ffffff;
+  --color-subtle: #f8fafc;
+
+  --color-status-moving: #1d4ed8;
+  --color-status-idling: #b45309;
+  --color-status-stopped: #64748b;
+  --color-status-offline: #94a3b8;
+  --color-route-path: #1d4ed8;
+}
+
+:root,
+[data-theme="light"] {
+  --color-primary: #1d4ed8;
+  --p: 0.45 0.23 260 !important;
+  --pc: 0.99 0.005 260;
+  --vantx-wing-start: #475569;
+  --vantx-wing-end: #0f172a;
+}
+
+html,
+body {
+  height: 100%;
+  background-color: #ffffff;
+  color: #0f172a;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+/* Minimal Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Mapbox Vehicle Markers — crisp flat directional arrow */
+.vehicle-marker {
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.marker-pin-container {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+  transition: transform 0.35s cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.marker-pin-container svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+  stroke: #ffffff;
+  stroke-width: 1.5;
+  paint-order: stroke;
+  transition: color 0.2s ease;
+}
+
+.vehicle-marker[data-status="MOVING"] svg {
+  color: #1d4ed8 !important;
+}
+
+.vehicle-marker[data-status="IDLING"] svg {
+  color: #b45309 !important;
+}
+
+.vehicle-marker[data-status="STOPPED"] svg {
+  color: #475569 !important;
+}
+
+.vehicle-marker[data-status="OFFLINE"] svg {
+  color: #94a3b8 !important;
+}
+
+/* User Location GPS Marker */
+.user-location-marker {
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.user-location-dot {
+  width: 12px;
+  height: 12px;
+  background-color: #1d4ed8;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  position: absolute;
+  z-index: 2;
+}
+
+.user-location-pulse {
+  width: 22px;
+  height: 22px;
+  background-color: rgba(29, 78, 216, 0.2);
+  border-radius: 50%;
+  position: absolute;
+  z-index: 1;
+}
+
+@media (max-width: 768px) {
+  .mapboxgl-ctrl-group {
+    display: none !important;
+  }
+}

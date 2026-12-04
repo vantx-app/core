@@ -17,6 +17,7 @@ model HardwareDevice {
   updatedAt       DateTime                @updatedAt @map("updated_at") @db.Timestamptz
 
   liveState DeviceLiveState?
+  vehicle   Vehicle?
 
   @@index([status])
   @@map("hardware_devices")

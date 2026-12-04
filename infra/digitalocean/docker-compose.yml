@@ -1,8 +1,7 @@
 # ==========================================
-# VANTX v2 — DigitalOcean Production Stack (Tuned for $6/mo 1 GB RAM Droplet)
-# Target Host: $6/mo DigitalOcean Basic Droplet (1 vCPU, 1 GB RAM, 25 GB SSD + 2 GB swap)
-# Milestone 1 Footprint: ~350 MB RAM (vantx_db + vantx_ingestor)
-# Milestone 2 Scale-Up: Enable Redis via `--profile worker` when BullMQ workers are added
+# VANTX v2 — DigitalOcean Production Stack (Tuned for $12/mo 2 GB RAM Droplet)
+# Target Host: DigitalOcean Basic Droplet (1 vCPU, 2 GB RAM, 50 GB SSD + 2 GB swap)
+# Stack: TimescaleDB + Redis + Teltonika Ingestor + Shared NestJS API + Fleet Web
 # ==========================================
 
 services:
@@ -12,23 +11,23 @@ services:
     command:
       - "postgres"
       - "-c"
-      - "shared_buffers=128MB"
+      - "shared_buffers=256MB"
       - "-c"
-      - "effective_cache_size=384MB"
+      - "effective_cache_size=768MB"
       - "-c"
-      - "maintenance_work_mem=32MB"
+      - "maintenance_work_mem=64MB"
       - "-c"
       - "work_mem=4MB"
       - "-c"
-      - "wal_buffers=4MB"
+      - "wal_buffers=8MB"
       - "-c"
-      - "max_connections=30"
+      - "max_connections=50"
     networks:
       - vantx-network
     deploy:
       resources:
         limits:
-          memory: 448M
+          memory: 512M
     restart: unless-stopped
     environment:
       - POSTGRES_USER=${DB_USER:-postgres}
@@ -44,12 +43,9 @@ services:
       timeout: 5s
       retries: 5
 
-  # Optional in Milestone 1 (0 MB RAM when unused). Enable in Milestone 2 with:
-  #   REDIS_URL=redis://vantx_redis:6379 docker compose --profile worker up -d
   vantx_redis:
     image: redis:7-alpine
     container_name: vantx_redis
-    profiles: ["worker"]
     command: ["redis-server", "--appendonly", "yes", "--maxmemory", "96mb", "--maxmemory-policy", "noeviction"]
     networks:
       - vantx-network
@@ -88,7 +84,7 @@ services:
       - NODE_ENV=production
       - NODE_OPTIONS=--max-old-space-size=128
       - DATABASE_URL=postgresql://${DB_USER:-postgres}:${DB_PASSWORD}@vantx_db:5432/${DB_NAME:-vantx}?schema=public
-      - REDIS_URL=${REDIS_URL:-}
+      - REDIS_URL=${REDIS_URL:-redis://vantx_redis:6379}
       - INGESTOR_HOST=0.0.0.0
       - INGESTOR_PORT=9000
       - HEALTH_HOST=0.0.0.0
@@ -106,8 +102,89 @@ services:
     depends_on:
       vantx_db:
         condition: service_healthy
+      vantx_redis:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9001/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  vantx_api:
+    image: ${API_IMAGE:-ghcr.io/vantx-app/api:latest}
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile.prod
+    container_name: vantx_api
+    networks:
+      - vantx-network
+    deploy:
+      resources:
+        limits:
+          memory: 320M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - NODE_OPTIONS=--max-old-space-size=256
+      - PORT=8000
+      - HOST=0.0.0.0
+      - DATABASE_URL=postgresql://${DB_USER:-postgres}:${DB_PASSWORD}@vantx_db:5432/${DB_NAME:-vantx}?schema=public
+      - REDIS_URL=${REDIS_URL:-redis://vantx_redis:6379}
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
+      - COOKIE_DOMAIN=${COOKIE_DOMAIN:-.vantx.app}
+      - CORS_ORIGINS=${CORS_ORIGINS:-https://fleet.vantx.app,https://dashboard.vantx.app,https://vantx.app}
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      vantx_db:
+        condition: service_healthy
+      vantx_redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  vantx_fleet:
+    image: ${FLEET_IMAGE:-ghcr.io/vantx-app/fleet:latest}
+    build:
+      context: ../..
+      dockerfile: apps/fleet/Dockerfile.prod
+    container_name: vantx_fleet
+    networks:
+      - vantx-network
+    deploy:
+      resources:
+        limits:
+          memory: 320M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - NODE_OPTIONS=--max-old-space-size=256
+      - PORT=3001
+      - HOSTNAME=0.0.0.0
+      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-https://api.vantx.app}
+      - API_PUBLIC_URL=${NEXT_PUBLIC_API_URL:-https://api.vantx.app}
+      - MAPBOX_TOKEN=${MAPBOX_TOKEN:-}
+      - NEXT_PUBLIC_MAPBOX_TOKEN=${MAPBOX_TOKEN:-}
+    ports:
+      - "127.0.0.1:3001:3001"
+    depends_on:
+      vantx_api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3001/login >/dev/null || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 3

@@ -7,6 +7,7 @@ enum DeviceModel {
 
 enum DeviceAssetCategory {
   BOX_TRUCK
+  SEMI_TRUCK
   SEDAN
   HEAVY_EQUIPMENT
   OTHER
@@ -24,4 +25,36 @@ enum HardwareDeviceStatus {
   PENDING_REVIEW
   SUSPENDED
   DECOMMISSIONED
+}
+
+enum BusinessBranch {
+  ASSET_TRACKING
+  FREIGHT_BROKERAGE
+}
+
+enum OrganizationStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ORG_ADMIN
+  ORG_VIEWER
+}
+
+enum VehicleStatus {
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+enum TrackingLinkBranch {
+  ASSET_TRACKING
+  FREIGHT_LOAD
+}
+
+enum TripStatus {
+  IN_PROGRESS
+  COMPLETED
 }

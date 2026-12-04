@@ -17,7 +17,7 @@ Due to fuel prices and Panamanian market realities, VantX is pivoting to a **pro
 - **Core Model:** VantX closes commercial freight deals with **shippers**, vets **carriers/drivers** across multiple layers (Panama compliance documents, records, and driving behavior/telematics score), and matches them to **loads**.
 - **Monetization:** VantX earns a **brokerage spread/margin** (`Shipper Rate − Carrier Pay`). Drivers/carriers are **not** charged a monthly telematics SaaS subscription.
 - **Telematics as Moat:** Every box truck runs a Teltonika device installed **before its first trip**, giving shippers verified visibility, security, and vetted-driver trust.
-- **Deferred Business Branch:** The **sedan vehicle-owner ↔ vetted-driver rental marketplace** is a separate business branch and is **explicitly parked (out of scope for v1)** so the brokerage core stays focused.
+- **Secondary Business Branch (Fleet & Asset Tracking):** While the sedan rental *marketplace* remains parked, VantX operates a clean, separate **Fleet & Asset Tracking** branch (`fleet.vantx.app` → `apps/fleet`) for semi-trucks, heavy equipment (*Come Coco*), and rental vehicles (*Soluto* & sedans). It runs on the exact same telemetry ingestor and shared NestJS API (`api.vantx.app` → `apps/api`), acts as a warm supply funnel for truck owners into the brokerage, and uses Ops manual activation/suspension (no Stripe checkout walls, no Valhalla).
 
 ---
 
@@ -92,10 +92,11 @@ Due to fuel prices and Panamanian market realities, VantX is pivoting to a **pro
 
 ### 5.1 Repo & Stack Strategy
 - **Archive v1:** Tag/branch current repository as `archive/v1-poc` (preserving reference code and the parked sedan-rental marketplace).
-- **Lean TypeScript v2 Monorepo:**
-  - `apps/telemetry-ingestor` — Rewritten thin, bulletproof raw TCP ingestor.
-  - `apps/api` — Single clean **NestJS modular monolith** (`identity`, `carriers`, `shippers`, `vetting`, `loads`, `dispatch`, `financials`, `hardware`, `telemetry`) + **BullMQ/Redis** async workers.
-  - `apps/web` — Single responsive **Next.js** web app (Ops, Shippers, Mobile-first Drivers).
+- **Lean TypeScript v2 Monorepo (Subdomain-Matched Apps):**
+  - `apps/telemetry-ingestor` (`ingestor.vantx.app:9000`) — Rewritten thin, bulletproof raw TCP ingestor.
+  - `apps/api` (`api.vantx.app`) — Single shared **NestJS modular monolith** (`auth`, `organizations`, `hardware`, `vehicles`, `tracking-links`, `trips`, and later `carriers`, `shippers`, `vetting`, `loads`, `dispatch`, `financials`) + **BullMQ/Redis** async workers.
+  - `apps/fleet` (`fleet.vantx.app`) — Dedicated Next.js + Mapbox GL JS web app for **Fleet & Asset Tracking** (Live Fleet Map, Vehicle Detail, Shareable Tracking Links + legacy `vantx.app/dashboard/track/:id` compatibility, Trip History & Route Replay, Ops Admin).
+  - `apps/dashboard` (`dashboard.vantx.app`, next) — Dedicated Next.js web app for **Freight Brokerage** (Ops, Shippers, Mobile-first Drivers).
   - `packages/telemetry-parser` — Audited & unit-tested Teltonika Codec 8/8E parser (the **only** substantial code asset carried forward from v1).
   - `packages/database` — Clean Prisma + **PostgreSQL (+ TimescaleDB)** schema.
 - **Retired from v1:** `apps/marketplace`, `apps/marketplace-api`, `apps/landing` (consolidated), Valhalla OSM container, AWS Textract, Stripe SaaS subscription guards, and the 50 KB synchronous `processDataBatch.ts` fuel/snapping monolith.

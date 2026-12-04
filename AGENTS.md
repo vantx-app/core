@@ -5,7 +5,8 @@
 
 ## 1. Product & Domain Guardrails (Never Violate)
 
-- **Business Model:** Telematics-powered freight brokerage earning a spread (`Shipper Rate − Carrier Pay`). Do **not** build SaaS telematics subscription billing, Stripe checkout walls, or vehicle-rental marketplace features (the sedan rental branch is parked and out of scope for v1).
+- **Business Model (Main Trunk):** Telematics-powered freight brokerage earning a spread (`Shipper Rate − Carrier Pay`). Do **not** build Stripe checkout walls or vehicle-rental marketplace features (the sedan rental marketplace remains parked).
+- **Active Secondary Branch (Fleet / Asset Tracking):** In addition to the Freight Brokerage main trunk (`dashboard.vantx.app` → `apps/dashboard`), VantX operates a cleanly separated **Fleet & Asset Tracking** branch (`fleet.vantx.app` → `apps/fleet`) serving semi-trucks, heavy equipment, and rental vehicles on the exact same telemetry & API core (manual Ops activation/suspension — still **no** Stripe SaaS checkout walls or Valhalla).
 - **Initial Niche (Panama, USD):** Box trucks (*camiones cerrados*) hauling dry FMCG cargo (e.g., cigarettes, toilet paper, packaged consumer goods).
 - **Supply Hierarchy:** Always model `Carrier → Driver + Vehicle`. An independent owner-operator is a 1-person `Carrier`. Keep settlement recipient (`Carrier`), driving reputation (`Driver`), and physical asset (`Vehicle`) distinct.
 - **Load & Pricing Model:**
@@ -37,10 +38,17 @@
 - **Milestone 1 Status (Complete):**
   - Legacy v1 POC is archived on git tag `archive/v1-poc` and retired v1 apps are removed from `main`.
   - Audited `@vantx/telemetry-parser` (9 tests), TimescaleDB v2 `packages/database`, and rewritten `apps/telemetry-ingestor` (8 tests) are live on DigitalOcean with all **4.30M historical EC2 rows** migrated & compressed (~725 MB on disk).
-- **Next Target (Milestone 2 Monorepo Additions):**
-  - `apps/api` (single NestJS modular monolith + BullMQ/Redis workers)
-  - `apps/web` (single responsive Next.js web app: Ops Console, Shipper Portal/Tracking, Mobile-first Driver View)
+- **Milestone 2 Monorepo Additions (Shared API + Multi-Branch Subdomains):**
+  - `apps/api` (`api.vantx.app`) — single shared NestJS modular monolith + BullMQ/Redis async workers (`auth`, `organizations`, `hardware`, `vehicles`, `tracking-links`, `trips`, and later brokerage modules)
+  - `apps/fleet` (`fleet.vantx.app`) — Next.js + Mapbox GL JS app for the **Fleet & Asset Tracking** branch (Live Fleet Map, Vehicle Detail, Shareable Tracking Links with legacy `vantx.app/dashboard/track/:id` compatibility, Trip History & Route Replay, Ops Admin)
+  - `apps/dashboard` (`dashboard.vantx.app`, next) — Next.js app for the **Freight Brokerage** main trunk (Ops Console, Shipper Portal, Mobile-first Driver View)
+  - Shared `HttpOnly; Secure; SameSite=Lax; Domain=.vantx.app` session cookies provide seamless SSO across subdomains.
 - **Solo-Founder Cost Discipline (Strict):**
-  - Production runs on a **$6/mo DigitalOcean Basic Droplet** (`134.122.15.102`, NYC3, 1 vCPU, 1 GB RAM + 2 GB swap, 25 GB SSD) with `vantx_db` (TimescaleDB 17, 448 MB cap, 7-day compression), `vantx_ingestor` (160 MB cap), Nginx + Let's Encrypt HTTPS, and 0-MB host `cron` backups (`/opt/vantx-core/infra/digitalocean/backup.sh`).
-  - Keep `vantx_redis` gated under Docker Compose profile `worker` until Milestone 2 workers exist; avoid paid managed add-ons until revenue justifies them (prefer 1-click resize to $12/mo 2 GB RAM for Milestone 2 and Cloudflare R2 free tier for POD/docs before paying for Spaces).
-- **CI-First Deployment Workflow:** Always commit & push to `main` so GitHub Actions (`.github/workflows/deploy-ingestor.yml`) runs build + tests and publishes `ghcr.io/vantx-app/*:latest` images, then pull on the Droplet (`docker compose pull && docker compose up -d --no-build`) — do **not** build production Docker images locally as the primary deploy path when GitHub Actions is configured.
+  - Production runs on DigitalOcean (`134.122.15.102`, NYC3, resized from $6/mo 1 GB RAM → **$12/mo 2 GB RAM** + 2 GB swap, 50 GB SSD for Milestone 2) with `vantx_db` (TimescaleDB 17, 512 MB cap, 7-day compression), `vantx_redis` (128 MB cap), `vantx_ingestor` (160 MB cap), `vantx_api` (320 MB cap), `vantx_fleet` (320 MB cap), Nginx + Let's Encrypt HTTPS, and 0-MB host `cron` backups (`/opt/vantx-core/infra/digitalocean/backup.sh`).
+  - Avoid paid managed add-ons until revenue justifies them (use Cloudflare R2 free tier for POD/docs before paying for Spaces).
+- **CI-First Deployment Workflow:** Always commit & push to `main` so GitHub Actions (`.github/workflows/deploy-ingestor.yml`, `deploy-api.yml`, `deploy-fleet.yml`) run build + tests and publish `ghcr.io/vantx-app/*:latest` images, then pull on the Droplet (`docker compose pull && docker compose up -d --no-build`) — do **not** build production Docker images locally as the primary deploy path when GitHub Actions is configured.
+
+## 4. UI & Mobile-First Design System (`docs/design-system.md`)
+
+- **Mobile-First Operational UI:** Fleet owners and drivers use VantX primarily from phones while moving. Every screen in `apps/fleet` (and future `apps/dashboard`) must work natively at 375–430px with thumb-friendly `40px–44px` controls, flat bottom sheets for map inspection/modals, `env(safe-area-inset-bottom)` safe areas, and stacked `1px`-divided mobile lists instead of horizontally scrolling tables.
+- **Restrained Flat Visual Language (Never Violate):** Pure `#ffffff` surface, `#0f172a` ink, `#64748b` muted text, `1px #e2e8f0` hairlines, and single VantX logo accent `#1d4ed8` (Royal Blue). **Never** use purple/blue gradients, heavy drop shadows (`shadow-lg/xl/2xl`), decorative `backdrop-blur`, or nested boxes-inside-boxes. Use `tabular-nums` on all telemetry and bright 2D cenital Mapbox `streets-v12` by default.

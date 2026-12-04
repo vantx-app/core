@@ -1,0 +1,110 @@
+model Organization {
+  id              String             @id @default(uuid()) @db.Uuid
+  name            String             @db.VarChar(120)
+  slug            String             @unique @db.VarChar(80)
+  status          OrganizationStatus @default(ACTIVE)
+  enabledBranches BusinessBranch[]   @default([ASSET_TRACKING]) @map("enabled_branches")
+  notes           String?
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  users    User[]
+  vehicles Vehicle[]
+
+  @@index([status])
+  @@map("organizations")
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  email        String    @unique @db.VarChar(160)
+  passwordHash String    @map("password_hash") @db.VarChar(255)
+  fullName     String    @map("full_name") @db.VarChar(120)
+  role         UserRole  @default(ORG_ADMIN)
+  orgId        String?   @map("org_id") @db.Uuid
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization         Organization?       @relation(fields: [orgId], references: [id], onDelete: SetNull)
+  createdTrackingLinks TrackingShareLink[]
+
+  @@index([orgId])
+  @@map("users")
+}
+
+model Vehicle {
+  id          String              @id @default(uuid()) @db.Uuid
+  orgId       String              @map("org_id") @db.Uuid
+  alias       String              @db.VarChar(120)
+  plateNumber String?             @map("plate_number") @db.VarChar(32)
+  vin         String?             @db.VarChar(64)
+  make        String?             @db.VarChar(64)
+  model       String?             @db.VarChar(64)
+  year        Int?                @db.SmallInt
+  category    DeviceAssetCategory @default(OTHER)
+  status      VehicleStatus       @default(ACTIVE)
+  deviceImei  String?             @unique @map("device_imei") @db.VarChar(20)
+  notes       String?
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime            @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization  Organization        @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  device        HardwareDevice?     @relation(fields: [deviceImei], references: [imei], onDelete: SetNull)
+  trackingLinks TrackingShareLink[]
+  trips         Trip[]
+
+  @@index([orgId, status])
+  @@map("vehicles")
+}
+
+model TrackingShareLink {
+  id              String             @id @default(uuid()) @db.Uuid
+  vehicleId       String             @map("vehicle_id") @db.Uuid
+  recipientName   String?            @map("recipient_name") @db.VarChar(120)
+  notes           String?
+  branch          TrackingLinkBranch @default(ASSET_TRACKING)
+  isActive        Boolean            @default(true) @map("is_active")
+  expiresAt       DateTime?          @map("expires_at") @db.Timestamptz
+  revokedAt       DateTime?          @map("revoked_at") @db.Timestamptz
+  createdByUserId String?            @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  vehicle   Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  createdBy User?   @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([vehicleId, isActive])
+  @@index([id, isActive])
+  @@map("tracking_share_links")
+}
+
+model Trip {
+  id              String     @id @default(uuid()) @db.Uuid
+  vehicleId       String     @map("vehicle_id") @db.Uuid
+  imei            String     @db.VarChar(20)
+  status          TripStatus @default(IN_PROGRESS)
+  startedAt       DateTime   @map("started_at") @db.Timestamptz
+  endedAt         DateTime?  @map("ended_at") @db.Timestamptz
+  startLat        Float      @map("start_lat")
+  startLng        Float      @map("start_lng")
+  endLat          Float?     @map("end_lat")
+  endLng          Float?     @map("end_lng")
+  distanceKm      Float      @default(0) @map("distance_km")
+  durationSeconds Int        @default(0) @map("duration_seconds")
+  maxSpeedKmh     Int        @default(0) @map("max_speed_kmh") @db.SmallInt
+  avgSpeedKmh     Float      @default(0) @map("avg_speed_kmh")
+  idleSeconds     Int        @default(0) @map("idle_seconds")
+  pointCount      Int        @default(0) @map("point_count")
+  encodedPolyline String?    @map("encoded_polyline") @db.Text
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@unique([imei, startedAt])
+  @@index([vehicleId, startedAt(sort: Desc)])
+  @@index([imei, status])
+  @@map("trips")
+}

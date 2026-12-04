@@ -16,7 +16,9 @@
     "typecheck": "turbo run typecheck",
     "lint": "turbo run lint",
     "db:generate": "npm --workspace=@vantx/database run prisma:generate",
-    "db:migrate:deploy": "npm --workspace=@vantx/database run prisma:migrate:deploy"
+    "db:migrate:deploy": "npm --workspace=@vantx/database run prisma:migrate:deploy",
+    "db:seed:fleet": "npm --workspace=@vantx/database run seed:fleet",
+    "db:backfill:trips": "npm --workspace=@vantx/database run backfill:trips"
   },
   "devDependencies": {
     "turbo": "^2.0.4",
