@@ -264,43 +264,92 @@ export class TelemetryIngestService {
       },
     });
 
-    // 3. Upsert DeviceLiveState ONLY if newest record in batch is >= existing last_recorded_at
-    //    (Protects against Panama Interamericana dead-zone historical bursts overwriting live GPS!)
-    const newest = pickNewestRecord(parsed.records);
-    const ignition = readBoolIo(newest.ioData, IO_IGNITION);
-    const movement = readBoolIo(newest.ioData, IO_MOVEMENT);
-    const unplugged = readBoolIo(newest.ioData, IO_UNPLUGGED);
-    const externalVoltageMv = readIntIo(newest.ioData, IO_EXTERNAL_VOLTAGE_MV);
-    const hasObdOrCanIo = parsed.records.some((r) => hasObdOrCanSignals(r.ioData));
+    // 3. Upsert DeviceLiveState ONLY for non-future records and ONLY if newest >= existing last_recorded_at
+    //    (Protects against both Panama Interamericana delayed bursts AND NTP-rollover future timestamps
+    //    like 2036-02-07 freezing device_live_states!)
+    const maxAllowedFutureMs =
+      receivedAt.getTime() + this.config.maxFutureTimestampSkewMs;
+    const maxAllowedFutureAt = new Date(maxAllowedFutureMs);
+    const liveEligibleRecords: ParsedAvlRecord[] = [];
+    let futureSkippedCount = 0;
+    let maxFutureTsMs = 0;
 
-    await this.db.$executeRaw`
-      INSERT INTO public.device_live_states (
-        imei, last_recorded_at, last_received_at, latitude, longitude,
-        altitude, angle, gps_speed, satellites, ignition, movement,
-        unplugged, external_voltage_mv, has_obd_or_can_io, updated_at
-      )
-      VALUES (
-        ${ctx.imei}, ${newest.timestamp}, ${receivedAt}, ${newest.latitude}, ${newest.longitude},
-        ${newest.altitude}, ${newest.angle}, ${newest.gpsSpeed}, ${newest.satellites},
-        ${ignition}, ${movement}, ${unplugged}, ${externalVoltageMv}, ${hasObdOrCanIo}, NOW()
-      )
-      ON CONFLICT (imei) DO UPDATE SET
-        last_recorded_at = EXCLUDED.last_recorded_at,
-        last_received_at = EXCLUDED.last_received_at,
-        latitude = EXCLUDED.latitude,
-        longitude = EXCLUDED.longitude,
-        altitude = EXCLUDED.altitude,
-        angle = EXCLUDED.angle,
-        gps_speed = EXCLUDED.gps_speed,
-        satellites = EXCLUDED.satellites,
-        ignition = COALESCE(EXCLUDED.ignition, device_live_states.ignition),
-        movement = COALESCE(EXCLUDED.movement, device_live_states.movement),
-        unplugged = COALESCE(EXCLUDED.unplugged, device_live_states.unplugged),
-        external_voltage_mv = COALESCE(EXCLUDED.external_voltage_mv, device_live_states.external_voltage_mv),
-        has_obd_or_can_io = device_live_states.has_obd_or_can_io OR EXCLUDED.has_obd_or_can_io,
-        updated_at = NOW()
-      WHERE EXCLUDED.last_recorded_at >= device_live_states.last_recorded_at
-    `;
+    for (const rec of parsed.records) {
+      const tsMs = rec.timestamp.getTime();
+      if (tsMs > maxAllowedFutureMs) {
+        futureSkippedCount++;
+        if (tsMs > maxFutureTsMs) maxFutureTsMs = tsMs;
+      } else {
+        liveEligibleRecords.push(rec);
+      }
+    }
+
+    if (futureSkippedCount > 0) {
+      this.metrics.futureTimestampSkipped += futureSkippedCount;
+      logJson("warn", "future_timestamp_skipped", {
+        imei: ctx.imei,
+        skippedCount: futureSkippedCount,
+        maxFutureRecordedAt: new Date(maxFutureTsMs).toISOString(),
+        receivedAt: receivedAt.toISOString(),
+      });
+    }
+
+    let liveBroadcast: LiveStateBroadcast | null = null;
+    if (liveEligibleRecords.length > 0) {
+      const newest = pickNewestRecord(liveEligibleRecords);
+      const ignition = readBoolIo(newest.ioData, IO_IGNITION);
+      const movement = readBoolIo(newest.ioData, IO_MOVEMENT);
+      const unplugged = readBoolIo(newest.ioData, IO_UNPLUGGED);
+      const externalVoltageMv = readIntIo(newest.ioData, IO_EXTERNAL_VOLTAGE_MV);
+      const hasObdOrCanIo = liveEligibleRecords.some((r) =>
+        hasObdOrCanSignals(r.ioData),
+      );
+
+      await this.db.$executeRaw`
+        INSERT INTO public.device_live_states (
+          imei, last_recorded_at, last_received_at, latitude, longitude,
+          altitude, angle, gps_speed, satellites, ignition, movement,
+          unplugged, external_voltage_mv, has_obd_or_can_io, updated_at
+        )
+        VALUES (
+          ${ctx.imei}, ${newest.timestamp}, ${receivedAt}, ${newest.latitude}, ${newest.longitude},
+          ${newest.altitude}, ${newest.angle}, ${newest.gpsSpeed}, ${newest.satellites},
+          ${ignition}, ${movement}, ${unplugged}, ${externalVoltageMv}, ${hasObdOrCanIo}, NOW()
+        )
+        ON CONFLICT (imei) DO UPDATE SET
+          last_recorded_at = EXCLUDED.last_recorded_at,
+          last_received_at = EXCLUDED.last_received_at,
+          latitude = EXCLUDED.latitude,
+          longitude = EXCLUDED.longitude,
+          altitude = EXCLUDED.altitude,
+          angle = EXCLUDED.angle,
+          gps_speed = EXCLUDED.gps_speed,
+          satellites = EXCLUDED.satellites,
+          ignition = COALESCE(EXCLUDED.ignition, device_live_states.ignition),
+          movement = COALESCE(EXCLUDED.movement, device_live_states.movement),
+          unplugged = COALESCE(EXCLUDED.unplugged, device_live_states.unplugged),
+          external_voltage_mv = COALESCE(EXCLUDED.external_voltage_mv, device_live_states.external_voltage_mv),
+          has_obd_or_can_io = device_live_states.has_obd_or_can_io OR EXCLUDED.has_obd_or_can_io,
+          updated_at = NOW()
+        WHERE EXCLUDED.last_recorded_at >= device_live_states.last_recorded_at
+           OR device_live_states.last_recorded_at > ${maxAllowedFutureAt}
+      `;
+
+      liveBroadcast = {
+        imei: ctx.imei,
+        recordedAt: newest.timestamp.toISOString(),
+        latitude: newest.latitude,
+        longitude: newest.longitude,
+        altitude: newest.altitude,
+        angle: newest.angle,
+        gpsSpeed: newest.gpsSpeed,
+        satellites: newest.satellites,
+        ignition,
+        movement,
+        unplugged,
+        externalVoltageMv,
+      };
+    }
 
     // 4. Non-blocking async job enqueue & live pub/sub broadcast (never delays or breaks Teltonika ACK)
     let minTs = parsed.records[0].timestamp.getTime();
@@ -311,21 +360,6 @@ export class TelemetryIngestService {
       if (t > maxTs) maxTs = t;
     }
 
-    const liveBroadcast: LiveStateBroadcast = {
-      imei: ctx.imei,
-      recordedAt: newest.timestamp.toISOString(),
-      latitude: newest.latitude,
-      longitude: newest.longitude,
-      altitude: newest.altitude,
-      angle: newest.angle,
-      gpsSpeed: newest.gpsSpeed,
-      satellites: newest.satellites,
-      ignition,
-      movement,
-      unplugged,
-      externalVoltageMv,
-    };
-
     void this.publisher.enqueueBatch({
       imei: ctx.imei,
       codecId: parsed.codecId,
@@ -334,7 +368,9 @@ export class TelemetryIngestService {
       maxRecordedAt: new Date(maxTs).toISOString(),
       receivedAt: receivedAt.toISOString(),
     });
-    void this.publisher.publishLiveState(liveBroadcast);
+    if (liveBroadcast) {
+      void this.publisher.publishLiveState(liveBroadcast);
+    }
 
     return {
       shouldAck: true,

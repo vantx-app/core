@@ -14,6 +14,7 @@ export interface IngestorConfig {
   socketTimeoutMs: number;
   imeiCacheTtlMs: number;
   quarantineMaxPerMin: number;
+  maxFutureTimestampSkewMs: number;
 }
 
 function parsePositiveInt(raw: string | undefined, fallback: number): number {
@@ -41,5 +42,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): IngestorConfig
     socketTimeoutMs: parsePositiveInt(env.SOCKET_TIMEOUT_MS, 180000),
     imeiCacheTtlMs: parsePositiveInt(env.IMEI_CACHE_TTL_MS, 30000),
     quarantineMaxPerMin: parsePositiveInt(env.QUARANTINE_MAX_PER_MIN, 60),
+    maxFutureTimestampSkewMs: parsePositiveInt(
+      env.MAX_FUTURE_TIMESTAMP_SKEW_MS,
+      300000,
+    ),
   };
 }

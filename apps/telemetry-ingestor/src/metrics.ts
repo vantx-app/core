@@ -14,6 +14,7 @@ export interface IngestorMetricsSnapshot {
   quarantinedPackets: number;
   autoRegisteredDevices: number;
   queueEnqueueFailures: number;
+  futureTimestampSkipped: number;
 }
 
 export class IngestorMetrics {
@@ -31,6 +32,7 @@ export class IngestorMetrics {
   public quarantinedPackets = 0;
   public autoRegisteredDevices = 0;
   public queueEnqueueFailures = 0;
+  public futureTimestampSkipped = 0;
 
   snapshot(): IngestorMetricsSnapshot {
     return {
@@ -49,6 +51,7 @@ export class IngestorMetrics {
       quarantinedPackets: this.quarantinedPackets,
       autoRegisteredDevices: this.autoRegisteredDevices,
       queueEnqueueFailures: this.queueEnqueueFailures,
+      futureTimestampSkipped: this.futureTimestampSkipped,
     };
   }
 }

@@ -6,10 +6,9 @@ import { TelemetryIngestService, type IngestDb } from "../ingest-service";
 import { IngestorMetrics } from "../metrics";
 import type { TelemetryEventPublisher } from "../queue";
 
-function buildCodec8EFrame(opts: {
+function buildCodec8ERecord(opts: {
   timestampMs?: number;
   vin?: string;
-  corruptCrc?: boolean;
 }): Buffer {
   const rec = Buffer.alloc(256);
   let offset = 0;
@@ -69,8 +68,25 @@ function buildCodec8EFrame(opts: {
     offset += 2;
   }
 
-  const recordBuf = rec.subarray(0, offset);
-  const dataField = Buffer.concat([Buffer.from([142, 1]), recordBuf, Buffer.from([1])]);
+  return rec.subarray(0, offset);
+}
+
+function buildCodec8EFrame(opts: {
+  timestampMs?: number;
+  timestampsMs?: number[];
+  vin?: string;
+  corruptCrc?: boolean;
+}): Buffer {
+  const timestamps = opts.timestampsMs ?? [opts.timestampMs ?? 1733000000000];
+  const recordBufs = timestamps.map((ts, idx) =>
+    buildCodec8ERecord({ timestampMs: ts, vin: idx === 0 ? opts.vin : undefined }),
+  );
+  const count = recordBufs.length;
+  const dataField = Buffer.concat([
+    Buffer.from([142, count]),
+    ...recordBufs,
+    Buffer.from([count]),
+  ]);
   const frame = Buffer.alloc(8 + dataField.length + 4);
   frame.writeUInt32BE(0, 0);
   frame.writeUInt32BE(dataField.length, 4);
@@ -219,5 +235,62 @@ describe("ImeiRegistry & TelemetryIngestService", () => {
     expect(metrics.quarantinedPackets).toBe(1);
     expect(db.rawPacketQuarantine.create).toHaveBeenCalledTimes(1);
     expect(db.rawTelemetryRecord.createMany).not.toHaveBeenCalled();
+  });
+
+  it("persists raw future-dated NTP-rollover records but skips poisoning device_live_states", async () => {
+    const { db, service, metrics, publisher } = createMocks({
+      existingStatus: "ACTIVE",
+    });
+
+    const ntpRollover2036Ms = Date.parse("2036-02-07T06:28:16.000Z");
+    const frame = buildCodec8EFrame({ timestampMs: ntpRollover2036Ms });
+    const outcome = await service.ingestFrame(frame, {
+      imei: "865124070921210",
+      remoteIp: "146.88.208.34",
+      isProvisional: false,
+    });
+
+    expect(outcome).toEqual({
+      shouldAck: true,
+      ackCount: 1,
+      promotedFromProvisional: false,
+    });
+    expect(db.rawTelemetryRecord.createMany).toHaveBeenCalledTimes(1);
+    expect(db.hardwareDevice.updateMany).toHaveBeenCalledTimes(1);
+    expect(db.$executeRaw).not.toHaveBeenCalled();
+    expect(publisher.publishLiveState).not.toHaveBeenCalled();
+    expect(metrics.futureTimestampSkipped).toBe(1);
+  });
+
+  it("uses valid non-future record for device_live_states in a mixed batch with 2036 rollover", async () => {
+    const { db, service, metrics, publisher } = createMocks({
+      existingStatus: "ACTIVE",
+    });
+
+    const validTsMs = Date.now() - 10_000;
+    const ntpRollover2036Ms = Date.parse("2036-02-07T07:28:16.000Z");
+    const frame = buildCodec8EFrame({
+      timestampsMs: [validTsMs, ntpRollover2036Ms],
+    });
+    const outcome = await service.ingestFrame(frame, {
+      imei: "865124070921210",
+      remoteIp: "146.88.208.34",
+      isProvisional: false,
+    });
+
+    expect(outcome).toEqual({
+      shouldAck: true,
+      ackCount: 2,
+      promotedFromProvisional: false,
+    });
+    expect(db.rawTelemetryRecord.createMany).toHaveBeenCalledTimes(1);
+    expect(db.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(publisher.publishLiveState).toHaveBeenCalledWith(
+      expect.objectContaining({
+        imei: "865124070921210",
+        recordedAt: new Date(validTsMs).toISOString(),
+      }),
+    );
+    expect(metrics.futureTimestampSkipped).toBe(1);
   });
 });
